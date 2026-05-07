@@ -6,7 +6,8 @@ import yaml
 from src.scraper import scrape_all, enrich_with_descriptions
 from src.filter import passes_hard_filters, score_job
 from src.scorer import score_jobs_batch
-from src.generator import generate_for_top_matches
+from src.generator import generate_for_top_matches, OUTPUT_DIR
+from src.applicator import apply_to_job
 
 
 def load_settings() -> dict:
@@ -58,12 +59,16 @@ def main(skip_ai: bool = False):
     # Step 5: Display results
     _print_results(scored)
 
-    # Step 5: Generate cover letters for top matches
+    # Step 6: Generate cover letters for top matches
     if api_key and not skip_ai:
         generate_for_top_matches(scored, profile, api_key, min_score=50)
 
-    # Step 6: macOS notification
+    # Step 7: macOS notification
     _notify(len(filtered))
+
+    # Step 8: Offer to apply interactively
+    if not skip_ai:
+        _prompt_apply(scored, profile)
 
 
 def _print_results(scored: list):
@@ -81,6 +86,33 @@ def _print_results(scored: list):
         if score_data["gaps"]:
             print(f"    Gaps      : {', '.join(score_data['gaps'])}")
         print(f"    {job.url[:72]}")
+
+
+def _prompt_apply(scored: list, profile: dict):
+    """After displaying results, ask if the user wants to apply to any of them."""
+    print("\nEnter a job number to open and auto-fill the application,")
+    print("or press Enter to skip: ", end="")
+
+    choice = input().strip()
+    if not choice.isdigit():
+        return
+
+    idx = int(choice) - 1
+    if not (0 <= idx < len(scored)):
+        print("Invalid number.")
+        return
+
+    job, _ = scored[idx]
+
+    # Find the cover letter we generated for this job, if any
+    company_slug = job.company.lower().replace(" ", "_").replace(".", "")
+    from datetime import datetime
+    date_str = datetime.now().strftime("%Y-%m-%d")
+    cover_letter_path = OUTPUT_DIR / f"{company_slug}_{date_str}.txt"
+    if not cover_letter_path.exists():
+        cover_letter_path = None
+
+    apply_to_job(job, profile, cover_letter_path)
 
 
 def _notify(match_count: int):
