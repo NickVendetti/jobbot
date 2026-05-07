@@ -8,6 +8,7 @@ from src.filter import passes_hard_filters, score_job
 from src.scorer import score_jobs_batch
 from src.generator import generate_for_top_matches, OUTPUT_DIR
 from src.applicator import apply_to_job
+from src.tracker import init_db, log_job, mark_applied, print_dashboard
 
 
 def load_settings() -> dict:
@@ -21,6 +22,7 @@ def load_profile() -> dict:
 
 
 def main(skip_ai: bool = False):
+    init_db()
     settings = load_settings()
     profile = load_profile()
 
@@ -56,17 +58,21 @@ def main(skip_ai: bool = False):
             reverse=True,
         )
 
-    # Step 5: Display results
+    # Step 5: Log all scored jobs to the database
+    for job, score_data in scored:
+        log_job(job, score_data, status="discovered")
+
+    # Step 6: Display results
     _print_results(scored)
 
-    # Step 6: Generate cover letters for top matches
+    # Step 7: Generate cover letters for top matches
     if api_key and not skip_ai:
         generate_for_top_matches(scored, profile, api_key, min_score=50)
 
-    # Step 7: macOS notification
+    # Step 8: macOS notification
     _notify(len(filtered))
 
-    # Step 8: Offer to apply interactively
+    # Step 9: Offer to apply interactively
     if not skip_ai:
         _prompt_apply(scored, profile)
 
@@ -113,6 +119,8 @@ def _prompt_apply(scored: list, profile: dict):
         cover_letter_path = None
 
     apply_to_job(job, profile, cover_letter_path)
+    mark_applied(job.url)
+    print(f"[tracker] Logged '{job.title} @ {job.company}' as applied.")
 
 
 def _notify(match_count: int):
@@ -129,7 +137,12 @@ def _notify(match_count: int):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="JobBot — automated job discovery")
-    parser.add_argument("--fast", action="store_true", help="Skip AI scoring (keyword score only)")
+    parser.add_argument("--fast",    action="store_true", help="Skip AI scoring (keyword score only)")
+    parser.add_argument("--history", action="store_true", help="Show application dashboard and exit")
     args = parser.parse_args()
 
-    main(skip_ai=args.fast)
+    if args.history:
+        init_db()
+        print_dashboard()
+    else:
+        main(skip_ai=args.fast)
