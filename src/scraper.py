@@ -29,51 +29,50 @@ HEADERS = {
 }
 
 
-def scrape_indeed(query: str, location: str = "remote", max_jobs: int = 25) -> list[Job]:
+def scrape_remotive(query: str, max_jobs: int = 25) -> list[Job]:
     """
-    Fetch jobs from Indeed's RSS feed.
+    Fetch remote tech jobs from Remotive.io's free public API.
 
-    Indeed's RSS is public and requires no login — it's our most reliable source.
-    URL format: https://www.indeed.com/rss?q=<query>&l=<location>
+    Unlike scraping, this is a proper REST API — it returns JSON, includes full
+    job descriptions, and never blocks us. It's remote-only, so it complements
+    LinkedIn (which covers local Atlanta roles).
+
+    API docs: https://remotive.com/api/remote-jobs
     """
-    url = f"https://www.indeed.com/rss?q={quote_plus(query)}&l={quote_plus(location)}"
+    url = "https://remotive.com/api/remote-jobs"
+    params = {"category": "software-dev", "search": query, "limit": max_jobs}
 
     try:
-        response = requests.get(url, headers=HEADERS, timeout=10)
+        response = requests.get(url, params=params, headers=HEADERS, timeout=10)
         response.raise_for_status()
     except requests.RequestException as e:
-        print(f"[scraper] Indeed request failed: {e}")
+        print(f"[scraper] Remotive request failed: {e}")
         return []
 
-    soup = BeautifulSoup(response.content, "xml")
+    data = response.json()
     jobs = []
 
-    for item in soup.find_all("item")[:max_jobs]:
-        title = _text(item, "title")
-        link = _text(item, "link")
-        company = _text(item, "source") or "Unknown"
-
-        # Strip HTML tags left in the description field
-        raw_desc = _text(item, "description")
+    for item in data.get("jobs", []):
+        # Strip HTML from description (Remotive returns HTML-formatted text)
+        raw_desc = item.get("description", "")
         description = re.sub(r"<[^>]+>", " ", raw_desc).strip()
+        description = re.sub(r"\s+", " ", description)  # collapse whitespace
 
         date = None
-        pub_date = item.find("pubDate")
-        if pub_date:
-            try:
-                from email.utils import parsedate_to_datetime
-                date = parsedate_to_datetime(pub_date.get_text(strip=True))
-            except Exception:
-                pass
+        try:
+            date = datetime.fromisoformat(item["publication_date"].replace("Z", "+00:00"))
+        except Exception:
+            pass
 
         jobs.append(Job(
-            title=title,
-            company=company,
-            location=location,
-            url=link,
+            title=item.get("job_type", "Full-time") and item.get("title", ""),
+            company=item.get("company_name", "Unknown"),
+            location="Remote",
+            url=item.get("url", ""),
             description=description,
-            source="indeed",
+            source="remotive",
             date_posted=date,
+            tags=item.get("tags", []),
         ))
 
     return jobs
@@ -130,13 +129,13 @@ def scrape_all(query: str, location: str = "remote", max_jobs: int = 25) -> list
     """Run all scrapers and return combined, deduplicated results."""
     print(f"[scraper] Searching: '{query}' in '{location}'...")
 
-    indeed_jobs = scrape_indeed(query, location, max_jobs)
-    print(f"[scraper] Indeed   → {len(indeed_jobs)} jobs")
+    remotive_jobs = scrape_remotive(query, max_jobs)
+    print(f"[scraper] Remotive → {len(remotive_jobs)} remote jobs")
 
     linkedin_jobs = scrape_linkedin(query, location, max_jobs)
     print(f"[scraper] LinkedIn → {len(linkedin_jobs)} jobs")
 
-    all_jobs = indeed_jobs + linkedin_jobs
+    all_jobs = remotive_jobs + linkedin_jobs
 
     # Deduplicate by URL
     seen = set()
