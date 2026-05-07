@@ -125,6 +125,48 @@ def scrape_linkedin(query: str, location: str = "remote", max_jobs: int = 25) ->
     return jobs
 
 
+def enrich_with_descriptions(jobs: list[Job]) -> list[Job]:
+    """
+    Fetch full descriptions for LinkedIn jobs using a headless browser.
+
+    LinkedIn's search results omit descriptions — we need to visit each job
+    page individually to get the full text. Playwright renders the page with
+    JavaScript (like a real browser), bypassing the 403 we'd get with requests.
+    """
+    needs_desc = [job for job in jobs if not job.description.strip() and job.source == "linkedin"]
+
+    if not needs_desc:
+        return jobs
+
+    print(f"[scraper] Fetching descriptions for {len(needs_desc)} LinkedIn jobs...")
+
+    from playwright.sync_api import sync_playwright, TimeoutError as PlaywrightTimeout
+
+    with sync_playwright() as p:
+        browser = p.chromium.launch(headless=True)
+        page = browser.new_page()
+        page.set_extra_http_headers(HEADERS)
+
+        for job in needs_desc:
+            try:
+                page.goto(job.url, timeout=12000, wait_until="domcontentloaded")
+                # LinkedIn renders the description into one of these containers
+                for selector in [".description__text", ".show-more-less-html__markup", ".jobs-description__content"]:
+                    el = page.query_selector(selector)
+                    if el:
+                        job.description = el.inner_text().strip()
+                        print(f"  ✓ {job.title[:50]} ({len(job.description)} chars)")
+                        break
+                else:
+                    print(f"  ✗ {job.title[:50]} — description not found")
+            except PlaywrightTimeout:
+                print(f"  ✗ {job.title[:50]} — timed out")
+
+        browser.close()
+
+    return jobs
+
+
 def scrape_all(query: str, location: str = "remote", max_jobs: int = 25) -> list[Job]:
     """Run all scrapers and return combined, deduplicated results."""
     print(f"[scraper] Searching: '{query}' in '{location}'...")
