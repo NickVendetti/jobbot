@@ -1,0 +1,23 @@
+# Your profile — used for AI scoring and cover letter generation in Session 2
+# You don't need to fill this out until then
+
+name: "Nick Vendetti"
+email: ""
+phone: ""
+linkedin_url: ""
+github_url: ""
+
+# 2-3 sentence summary of who you are as a developer (Session 2)
+resume_summary: ""
+
+# Roles you're targeting
+target_roles:
+  - "Junior Software Engineer"
+  - "Entry Level Software Engineer"
+  - "Software Developer"
+
+years_experience: 0
+education: ""
+
+# Mirror what you put in filter.py — used for AI prompts
+skills: []

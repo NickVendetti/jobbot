@@ -1,0 +1,17 @@
+# Virtual environment
+.venv/
+
+# Python cache
+__pycache__/
+*.pyc
+*.pyo
+
+# Local config with API keys — never commit this
+config/settings.yaml
+
+# Personal data
+data/jobs.db
+output/cover_letters/
+
+# macOS
+.DS_Store
